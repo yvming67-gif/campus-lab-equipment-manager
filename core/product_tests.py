@@ -512,6 +512,38 @@ class ProductTests(TestCase):
         self.assertEqual((User.objects.count(), Resource.objects.count(), Reservation.objects.count(), AuditEvent.objects.count()), before)
         self.assertTrue(Reservation.objects.filter(pk=reservation.pk).exists())
 
+    @override_settings(DEMO_MODE=True, PUBLIC_DEMO_MODE=True)
+    def test_upgrade_fills_missing_public_demo_locations_and_preserves_custom_addresses(self):
+        from .management.commands.seed_demo import LEGACY_PUBLIC_DEMO, LEGACY_ROOM_DESCRIPTION
+
+        room = Resource.objects.get(code="ROOM-101")
+        lab = room.lab
+        lab.name, lab.location, lab.description, _ = LEGACY_PUBLIC_DEMO[lab.code]
+        lab.save(update_fields=["name", "location", "description"])
+        room.name = f"{lab.name}整间场地"
+        room.description = LEGACY_ROOM_DESCRIPTION
+        room.save(update_fields=["name", "description"])
+        RoomDetail.objects.filter(resource=room).update(
+            building=None, floor_label="", room_number="", location_label="",
+        )
+        camera = Resource.objects.get(code="EQ-CAM-01")
+        camera.description = "可独立借用，示例信息。"
+        camera.save(update_fields=["description"])
+        camera.equipment.handover_location = ""
+        camera.equipment.save(update_fields=["handover_location"])
+        other = Resource.objects.get(code="EQ-OSC-01").equipment
+        other.handover_location = "已登记交接点"
+        other.save(update_fields=["handover_location"])
+
+        call_command("seed_demo", if_empty=True, verbosity=0)
+
+        room = Resource.objects.get(pk=room.pk)
+        camera = Resource.objects.get(pk=camera.pk)
+        other.refresh_from_db()
+        self.assertIn("101室", room.location_display)
+        self.assertIn("管理单元交接点（模拟）", camera.location_display)
+        self.assertEqual(other.handover_location, "已登记交接点")
+
     def test_personal_cards_filter_to_self_for_multi_role_manager(self):
         self.book();self.client.force_login(self.admin)
         self.assertEqual(self.client.get('/bookings/',{'scope':'mine','status':'CONFIRMED'}).context['page'].paginator.count,0)

@@ -1,2 +1,20 @@
 /* Shared visual system is defined in app.wxss. */
-.teacher-room-actions { margin: 20rpx 0; } .teacher-room-actions .secondary { min-height: 88rpx; }
+.catalog-stats {
+  display: flex;
+  gap: 8rpx;
+  margin: 16rpx 0;
+}
+.catalog-stat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  flex: 1;
+  min-height: 66rpx;
+  border-radius: 14rpx;
+  background: #fff;
+}
+.catalog-stat .stat-number { color: #174c80; font-size: 29rpx; }
+.catalog-stat .stat-label { color: #43566b; font-size: 23rpx; }
+.teacher-room-actions { margin: 10rpx 0; }
+.teacher-room-actions .secondary { min-height: 72rpx; }

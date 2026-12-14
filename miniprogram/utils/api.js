@@ -6,9 +6,17 @@ const ACTIONS_KEY = 'campus-mini-action-drafts';
 const CONFIGURED_BASE = normalizeBase(config.backendBaseUrl);
 const PREFIX = '/api/mini/v1';
 let redirecting = false;
+let lastWarmupAt = null;
 const submissions = new Map();
 
 function baseUrl() { return CONFIGURED_BASE; }
+function warmServer() {
+  const now = Date.now();
+  if (lastWarmupAt !== null && now - lastWarmupAt < 60000) return;
+  lastWarmupAt = now;
+  // Start waking the instance while the login form is already usable.
+  wx.request({ url: baseUrl() + '/health/', method: 'GET', timeout: 60000, fail() {} });
+}
 function normalizeBase(value) {
   const base = String(value || '').trim().replace(/\/+$/, '');
   if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(base) && !/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(base)) {
@@ -88,7 +96,15 @@ async function login(username, password) {
   if (wx.removeTabBarBadge) wx.removeTabBarBadge({index:2,fail() {}});
   return data;
 }
-async function logout() { const saved = session(); try { await request('/auth/logout/', 'POST', {}); } finally { if (saved) clearSession(saved); } }
+async function logout() {
+  const saved = session();
+  if (!saved) return;
+  try {
+    await request('/auth/logout/', 'POST', {}, { timeout: 5000 });
+  } finally {
+    clearSession(saved);
+  }
+}
 function uuid() { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.floor(Math.random() * 16); return (c === 'x' ? n : (n & 3) | 8).toString(16); }); }
 function pendingDrafts(saved) {
   const list = wx.getStorageSync(DRAFTS_KEY);
@@ -201,4 +217,4 @@ async function checkAction(context) {
   if(outcome.found)saveActions(saved,actionItems(saved).filter(item=>item.key!==pending.key));
   return outcome;
 }
-module.exports = { baseUrl, normalizeBase, session, clearSession, requireLogin, request, login, logout, submitBooking, draft, checkBooking, actionDraft, submitAction, checkAction, errorText, uuid };
+module.exports = { baseUrl, normalizeBase, session, clearSession, requireLogin, request, login, logout, warmServer, submitBooking, draft, checkBooking, actionDraft, submitAction, checkAction, errorText, uuid };

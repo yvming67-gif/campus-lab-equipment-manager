@@ -14,3 +14,9 @@
   word-break:break-all;
 }
 .login-web .hint { display:block; }
+.login-screen .login-submitting[disabled] {
+  opacity: 1;
+  color: #fff;
+  background: #174c80;
+}
+.login-progress { color: #334e68; font-size: 26rpx; }

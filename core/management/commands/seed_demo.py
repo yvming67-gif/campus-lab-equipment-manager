@@ -40,16 +40,26 @@ DEMO_ROOM_SPECS = (
 
 
 def fill_known_demo_room_locations():
-    """Link only unchanged demo labels with no recorded structured location."""
+    """Link recognized demo rooms with no recorded structured location."""
     existing = RoomDetail.objects.select_for_update(of=("self",)).filter(
         resource__code__in=DEMO_ROOM_LOCATIONS, resource__kind="ROOM",
-        resource__description__startswith="演示数据。", building__isnull=True,
-        floor_label="", room_number="",
+        building__isnull=True, floor_label="", room_number="",
     ).select_related("resource__lab")
     matched = []
     for detail in existing:
-        lab, building, floor, number = DEMO_ROOM_LOCATIONS[detail.resource.code]
-        if detail.resource.lab.code == lab and detail.location_label == f"演示楼{building}·{floor}·{number}":
+        resource = detail.resource
+        lab_code, building, floor, number = DEMO_ROOM_LOCATIONS[resource.code]
+        if resource.lab.code != lab_code:
+            continue
+        expected_label = f"演示楼{building}·{floor}·{number}"
+        known_label = resource.description.startswith("演示数据。") and detail.location_label == expected_label
+        legacy = LEGACY_PUBLIC_DEMO.get(lab_code)
+        known_legacy = bool(
+            legacy and (resource.lab.name, resource.lab.location, resource.lab.description) == legacy[:3]
+            and resource.code == legacy[3] and resource.name == f"{legacy[0]}整间场地"
+            and resource.description == LEGACY_ROOM_DESCRIPTION and not detail.location_label
+        )
+        if known_label or known_legacy:
             matched.append((detail, building, floor, number))
     if not matched:
         return 0
@@ -68,6 +78,22 @@ def fill_known_demo_room_locations():
             detail.save(update_fields=["building", "floor_label", "room_number"])
             updated += 1
     return updated
+
+
+def fill_demo_equipment_handover_locations():
+    """Use the seeded management-unit location for recognized demo equipment."""
+    for lab_code, (name, previous_location, previous_description, _) in LEGACY_PUBLIC_DEMO.items():
+        lab = Lab.objects.filter(code=lab_code).first()
+        if not lab:
+            continue
+        original_lab = (lab.name, lab.location, lab.description) == (name, previous_location, previous_description)
+        current_lab = lab.name == f"演示·{name}" and lab.description == DEMO_LAB_303["description"]
+        if not (original_lab or current_lab) or not lab.location:
+            continue
+        EquipmentDetail.objects.filter(
+            resource__lab=lab, resource__kind="EQUIPMENT", portable=True, handover_location="",
+            resource__description__in=("可独立借用，示例信息。", "演示数据：设备可独立借用。"),
+        ).update(handover_location=f"{lab.location} · 管理单元交接点（模拟）")
 
 
 def ensure_demo_opening_periods(*, lab, starts_at, ends_at, resource=None):
@@ -193,6 +219,7 @@ class Command(BaseCommand):
                 linked = fill_known_demo_room_locations()
                 if linked:
                     self.stdout.write(f"Linked {linked} known demo room locations.")
+                fill_demo_equipment_handover_locations()
             provision_private_applicants()
             self.stdout.write("Existing demo data preserved; general initialization skipped.")
             return
@@ -250,6 +277,8 @@ class Command(BaseCommand):
             lab_code = DEMO_ROOM_LOCATIONS[spec[0]][0]
             seed_demo_room(labs_by_code[lab_code], spec, repair_existing=True)
         fill_known_demo_room_locations()
+        if settings.DEMO_MODE:
+            fill_demo_equipment_handover_locations()
         # Exercise the fixed-equipment constraint on fresh demo installations.
         # Never rewrite a resource or equipment record already present.
         if "EQ-ROB-FIX-01" in new_equipment_codes:

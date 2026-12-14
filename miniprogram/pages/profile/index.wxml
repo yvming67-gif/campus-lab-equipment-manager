@@ -24,5 +24,14 @@
     <view class="section-label">使用约定</view><view class="card"><view class="kv"><text class="kv-key">可预约范围</text><text class="kv-value">未来 {{policy.window_days}} 天</text></view><view class="kv"><text class="kv-key">时间单位</text><text class="kv-value">{{policy.slot_minutes}} 分钟</text></view><view class="kv"><text class="kv-key">单次最长</text><text class="kv-value">{{policy.max_hours}} 小时</text></view><view class="kv"><text class="kv-key">同时借设备</text><text class="kv-value">最多 {{policy.simultaneous_equipment}} 台或套</text></view></view>
     <view class="card"><view class="small-copy">当前为模拟业务环境，请勿在用途、补充说明或异常报告中填写个人敏感信息。审批、实物交接及维修处理由网页管理端完成。</view></view>
   </view>
-  <button hover-class="control-pressed" class="secondary top-gap" bindtap="signout" loading="{{busy}}" disabled="{{busy}}">退出并切换账号</button><view class="loading" wx:if="{{loading}}">正在更新个人信息…</view>
+  <view class="card top-gap" wx:if="{{confirmingSignout}}">
+    <view class="card-title">退出当前账号？</view>
+    <view class="hint">已有预约会保留，登录后可以继续查询。</view>
+    <view class="form-times top-gap">
+      <button class="secondary" bindtap="cancelSignout">取消</button>
+      <button class="primary" bindtap="signout">确认退出</button>
+    </view>
+  </view>
+  <button wx:else hover-class="control-pressed" class="secondary top-gap" bindtap="promptSignout" loading="{{busy}}" disabled="{{busy}}">{{busy ? '正在退出…' : '退出并切换账号'}}</button>
+  <view class="loading" wx:if="{{loading}}">正在更新个人信息…</view>
 </view>

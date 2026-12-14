@@ -122,7 +122,7 @@ test('AUD-0018 changing dates invalidates an outstanding availability response',
 });
 
 test('AUD-0036 offline logout clears local credentials and returns to login',async()=>{
-  signedIn();reply=r=>r.fail({errMsg:'offline'});const p=page('profile');await p.signout();
+  signedIn();reply=r=>r.fail({errMsg:'offline'});const p=page('profile');p.promptSignout();await p.signout();
   assert.equal(api.session(),null);assert.ok(navigations.includes('/pages/login/index'));
   const login=page('login');const count=navigations.length;login.onShow();assert.equal(navigations.length,count);
 });
@@ -181,6 +181,26 @@ test('cloud login allows wake-up time while ordinary requests remain bounded', a
   reply = r => r.success({ statusCode: 200, data: { ok: true, data: { token: 'b'.repeat(32), user: { id: 1 }, expires_in: 7200 } } });
   await api.login('student', 'mock');await api.request('/me/');
   assert.equal(requests[0].timeout, 60000);assert.equal(requests[1].timeout, 10000);
+});
+test('login warms the backend once without blocking sign-in or sending credentials to the health endpoint', async () => {
+  const login = page('login');
+  reply = request => {
+    if (request.url.endsWith('/auth/login/')) {
+      request.success({ statusCode: 200, data: { ok: true, data: {
+        token: 'b'.repeat(32), user: { id: 1 }, expires_in: 7200,
+      } } });
+    }
+  };
+  login.onShow();
+  login.onShow();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, api.baseUrl() + '/health/');
+  assert.equal(requests[0].method, 'GET');
+  assert.equal(requests[0].data, undefined);
+  assert.equal(requests[0].header, undefined);
+  await login.submit();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(navigations, ['/pages/resources/index']);
 });
 for (const [cause, message] of [['request:fail timeout', /连接超时/], ['request:fail url not in domain list', /域名校验未通过/], ['request:fail ssl certificate error', /安全连接未建立/]]) test('network failure reports a specific actionable cause: ' + cause, async () => {
   signedIn();reply = r => r.fail({ errMsg: cause });

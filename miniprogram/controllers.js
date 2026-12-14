@@ -49,8 +49,11 @@ function sessionStamp() {
 
 const screens = {
   login: {
-    data: { brandName: config.appName, webAddress: api.baseUrl() + '/access/', webCopyMessage: '', accounts: [{ username: 'student', name: '学生 · 演示账号01' }, { username: 'student2', name: '学生 · 演示账号02' }, { username: 'teacher', name: '教师 · 演示账号' }], accountIndex: 0, form: { password: 'Demo@2026' }, busy: false, error: '' },
-    onShow() { if (api.session()) wx.switchTab({ url: '/pages/resources/index' }); },
+    data: { brandName: config.appName, webAddress: api.baseUrl() + '/access/', webCopyMessage: '', accounts: [{ username: 'student', name: '学生 · 演示账号01' }, { username: 'student2', name: '学生 · 演示账号02' }, { username: 'teacher', name: '教师 · 演示账号' }], accountIndex: 0, form: { password: 'Demo@2026' }, busy: false, slowLogin: false, error: '' },
+    onShow() {
+      if (api.session()) wx.switchTab({ url: '/pages/resources/index' });
+      else api.warmServer();
+    },
     input,
     copyWebAddress() {
       wx.setClipboardData({
@@ -62,9 +65,13 @@ const screens = {
     chooseAccount(e) { this.setData({ accountIndex: Number(e.detail.value), error: '' }); },
     async submit() {
       if (this.data.busy) return;
-      this.setData({ busy: true, error: '' });
+      this.setData({ busy: true, slowLogin: false, error: '' });
+      const slowNotice = setTimeout(() => this.setData({ slowLogin: true }), 8000);
       try { await api.login(this.data.accounts[this.data.accountIndex].username, this.data.form.password); wx.switchTab({ url: '/pages/resources/index' }); }
-      catch (e) { error(this, e); } finally { this.setData({ busy: false }); }
+      catch (e) { error(this, e); } finally {
+        clearTimeout(slowNotice);
+        this.setData({ busy: false, slowLogin: false });
+      }
     }
   },
   resources: {
@@ -523,7 +530,7 @@ const screens = {
     onPullDownRefresh() { return this.load(1).finally(endRefresh); }
   },
   profile: {
-    data: { user: null, stats: null, policy: null, loading: false, error: '', busy: false, roleLabel: '', qualifications: [],stale:false,updatedAt:'',equipmentQuota:null,roomQuota:null },
+    data: { user: null, stats: null, policy: null, loading: false, error: '', busy: false, confirmingSignout: false, roleLabel: '', qualifications: [],stale:false,updatedAt:'',equipmentQuota:null,roomQuota:null },
     onShow() { if (api.requireLogin()) return this.load(); },
     async load() {
       const serial=(this._profileSerial||0)+1;this._profileSerial=serial;
@@ -541,15 +548,31 @@ const screens = {
     openBookings,
     browse() { wx.switchTab({url:'/pages/resources/index'}); },
     chooseEffects(e) {const reduced=e.detail.value===true;wx.setStorageSync('campus-mini-simple-effects',reduced);this.setData({reducedEffects:reduced});},
+    promptSignout() {
+      if (this.data.busy) return;
+      this._signoutSession = sessionStamp();
+      this.setData({ confirmingSignout: !!this._signoutSession });
+    },
+    cancelSignout() {
+      this._signoutSession = null;
+      this.setData({ confirmingSignout: false });
+    },
     async signout() {
-      if(this.data.busy)return;
-      const originalSession=sessionStamp();
-      if (!originalSession || !await confirm({ title: '退出当前账号？', content: '已有预约会保留，登录后可继续查询。', confirmText: '退出' })) return;
-      if(this.data.busy || sessionStamp()!==originalSession)return;
+      const original = this._signoutSession;
+      if (this.data.busy || !original || sessionStamp() !== original) return;
+      this.cancelSignout();
       this.setData({ busy: true, error: '' });
-      const stillOwnsNavigation=()=>!api.session() || sessionStamp()===originalSession;
-      try { await api.logout(); if(stillOwnsNavigation())wx.reLaunch({ url: '/pages/login/index' }); }
-      catch (e) { if(stillOwnsNavigation()){wx.reLaunch({ url: '/pages/login/index' });wx.showToast({title:'已本地退出，远端会话将到期',icon:'none'});} } finally { this.setData({ busy: false }); }
+      try {
+        await api.logout();
+      } catch {
+        if (!api.session()) wx.showToast({title:'已在本机退出',icon:'none'});
+      } finally {
+        this.setData({ busy: false });
+        if (!api.session()) {
+          const url = '/pages/login/index';
+          wx.reLaunch({ url, fail: () => wx.redirectTo({ url }) });
+        }
+      }
     }
   }
 };
@@ -575,6 +598,7 @@ function create(name) {
       if(name==='incident'){const now=nowFields();fresh.form={description:'',date:now.date,time:now.time};}
       this.setData(Object.assign(fresh,route));
       this._appliedFilterValues=null;this._appliedFilterOwner=null;this._appliedSlot=null;this._appliedQuery=null;
+      this._signoutSession=null;
       for(const key of ['_serial','_overviewSerial','_scheduleSerial','_detailSerial','_availabilitySerial','_slotsSerial','_profileSerial'])this[key]=(this[key]||0)+1;
     }
     this._displayOwner=scope;

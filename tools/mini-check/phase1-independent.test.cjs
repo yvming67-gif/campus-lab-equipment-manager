@@ -41,11 +41,9 @@ test('late receipt lookup from a replaced account cannot clear the new account p
 
 test('REV02: old logout confirmation cannot log out a replacement account',async()=>{
  const p=page('profile');p.load=async()=>{};await p.onShow();
- const pending=p.signout();assert.equal(dialogs.length,1);
- sign(2);await p.onShow();dialogs[0].success({confirm:true});
- await new Promise(r=>setImmediate(r));
- if(requests.length)ok(requests[0],{signed_out:true});
- await pending;
+ p.promptSignout();assert.equal(p.data.confirmingSignout,true);
+ sign(2);await p.onShow();await p.signout();
+ assert.equal(p.data.confirmingSignout,false);
  assert.equal(requests.length,0,'logout confirmation must remain bound to its original session');
  assert.equal(api.session().user.id,2);
 });
