@@ -1,8 +1,11 @@
 import json
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
@@ -271,6 +274,33 @@ class PublicDemoIdentityTests(TestCase):
         allowed = client.post("/api/mini/v1/auth/login/", json.dumps({"username": "student", "password": "Demo@2026"}), content_type="application/json")
         self.assertEqual(denied.status_code, 401)
         self.assertEqual(allowed.status_code, 200, allowed.content)
+
+    @override_settings(DEMO_MODE=True, PUBLIC_DEMO_MODE=True)
+    def test_first_mini_login_does_not_generate_account_password_hashes(self):
+        with TemporaryDirectory() as directory:
+            local = Path(directory)
+            with override_settings(LOCAL=local), patch("core.demo_identity.make_password") as generate_hash:
+                response = self.client.post(
+                    "/api/mini/v1/auth/login/",
+                    {"username": "student", "password": "Demo@2026"},
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 200, response.content)
+                generate_hash.assert_not_called()
+            self.assertFalse((local / "mock-identity.json").exists())
+
+    @override_settings(DEMO_MODE=True, PUBLIC_DEMO_MODE=True)
+    def test_existing_demo_password_file_still_overrides_the_shared_password(self):
+        password = "test-only-custom-demo-password"
+        with TemporaryDirectory() as directory:
+            local = Path(directory)
+            (local / "mock-identity.json").write_text(
+                json.dumps({"student": make_password(password)}), encoding="utf-8"
+            )
+            with override_settings(LOCAL=local):
+                self.assertEqual(verify_demo_password("student", password), self.student)
+                self.assertIsNone(verify_demo_password("student", "Demo@2026"))
+                self.assertIsNone(verify_demo_password("teacher", "Demo@2026"))
 
     @override_settings(DEMO_MODE=True, PUBLIC_DEMO_MODE=True)
     def test_public_demo_rejects_account_with_both_student_and_admin_roles(self):

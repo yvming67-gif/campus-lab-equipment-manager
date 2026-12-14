@@ -1,7 +1,5 @@
 """Shared course-only identity adapter. Never authenticates school credentials."""
 import json
-import os
-import secrets
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth import logout
@@ -11,6 +9,10 @@ from django.utils.crypto import constant_time_compare
 from .models import Role, User, UserRole
 
 PUBLIC_DEMO_ROLE_CODES = frozenset({"STUDENT", "TEACHER"})
+# Precomputed Django PBKDF2 hash of the shared password shown on the demo login page.
+DEFAULT_DEMO_PASSWORD_HASH = (
+    "pbkdf2_sha256$1000000$9Ex4wdO3oFUffsElVgyYTP$O/Fa7x76xsY8YfmUsyUuugc30JsGQf3yYhq6MoNKu1c="
+)
 PRIVATE_APPLICANTS = {
     "student_lab": ("S-DEMO-LAB", "STUDENT", "模拟实验学生"),
     "teacher_lab": ("T-DEMO-LAB", "TEACHER", "模拟实验教师"),
@@ -95,17 +97,18 @@ def public_demo_user_allowed(user):
 def verify_demo_password(username, password):
     if not settings.DEMO_MODE:
         return None
-    path = settings.LOCAL / "mock-identity.json"
-    if not path.exists():
-        temporary = path.with_name(".mock-identity-" + secrets.token_hex(8) + ".tmp")
-        try:
-            temporary.write_text(json.dumps({u.username: make_password("Demo@2026") for u in User.objects.all()}), encoding="utf-8")
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
-    hashes = json.loads(path.read_text("utf-8"))
     user = User.objects.filter(username=username, is_active=True).first()
-    if user and public_demo_user_allowed(user) and check_password(password, hashes.get(username, "!")):
+    if not user or not public_demo_user_allowed(user):
+        return None
+
+    path = settings.LOCAL / "mock-identity.json"
+    try:
+        hashes = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        password_hash = DEFAULT_DEMO_PASSWORD_HASH
+    else:
+        password_hash = hashes.get(username, "!")
+    if check_password(password, password_hash):
         return user
     return None
 
